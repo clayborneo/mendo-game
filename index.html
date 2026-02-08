@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tennessee Energy Grid Challenge</title>
+<style>
+:root {
+    --cell-size: clamp(32px, calc((100vw - 580px) / 20), 54px);
+    --gap: 2px;
+    --panel-width: 270px;
+    --header-bg: #1a237e;
+    --bg: #eceff1;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    height: 100vh;
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    grid-template-columns: var(--panel-width) 1fr var(--panel-width);
+    overflow: hidden;
+}
+header {
+    grid-column: 1 / -1;
+    background: var(--header-bg);
+    color: white;
+    padding: 8px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 10;
+    flex-wrap: wrap;
+}
+header h1 { font-size: 1.15rem; letter-spacing: 0.5px; white-space: nowrap; }
+.header-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.header-buttons button {
+    padding: 5px 12px;
+    border: none;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+    white-space: nowrap;
+}
+#undo-btn { background: #607d8b; color: white; }
+#undo-btn:hover { background: #546e7a; }
+#event-btn { background: #ff8f00; color: white; }
+#event-btn:hover { background: #ff6f00; }
+#clear-events-btn { background: #ffab40; color: #333; font-size:0.72rem; padding:5px 8px; }
+#clear-events-btn:hover { background: #ff9100; color:white; }
+#save-btn { background: #1976d2; color: white; }
+#save-btn:hover { background: #1565c0; }
+#leaderboard-btn { background: #00897b; color: white; }
+#leaderboard-btn:hover { background: #00796b; }
+#rulebook-btn { background: #7c4dff; color: white; }
+#rulebook-btn:hover { background: #651fff; }
+#check-btn { background: #00c853; color: white; }
+#check-btn:hover { background: #00b248; }
+#clear-btn { background: #ff5252; color: white; }
+#clear-btn:hover { background: #e04545; }
+
+/* Events Bar */
+.events-bar {
+    grid-column: 1 / -1;
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 20px;
+    background: #fff3e0;
+    border-bottom: 2px solid #ffe0b2;
+    font-size: 0.8rem;
+}
+.events-bar.active { display: flex; }
+.events-bar-label { font-weight: 700; color: #e65100; margin-right: 4px; white-space: nowrap; }
+.event-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: white;
+    cursor: default;
+}
+.event-chip .dismiss {
+    cursor: pointer;
+    opacity: 0.7;
+    font-size: 0.85rem;
+    margin-left: 2px;
+}
+.event-chip .dismiss:hover { opacity: 1; }
+
+/* Panels */
+.panel {
+    overflow-y: auto;
+    padding: 12px;
+    background: white;
+    border-right: 1px solid #ddd;
+}
+.panel.right { border-right: none; border-left: 1px solid #ddd; }
+.panel h2 {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #555;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 2px solid var(--header-bg);
+}
+.panel h2:not(:first-child) { margin-top: 14px; }
+
+/* Tool Palette */
+.tool-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    margin-bottom: 3px;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background: #f5f5f5;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-size: 0.76rem;
+    text-align: left;
+}
+.tool-btn:hover { background: #e8eaf6; }
+.tool-btn.selected { border-color: var(--header-bg); background: #e8eaf6; box-shadow: 0 0 0 1px var(--header-bg); }
+.tool-icon {
+    width: 26px; height: 26px;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 0.6rem; color: white;
+    flex-shrink: 0;
+}
+.tool-info { flex: 1; line-height: 1.3; }
+.tool-info .name { font-weight: 600; }
+.tool-info .stats { color: #777; font-size: 0.68rem; }
+
+/* Region Status */
+.region-status-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 6px;
+    margin-bottom: 2px;
+    border-radius: 4px;
+    font-size: 0.73rem;
+}
+.region-status-item .dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-right: 6px;
+}
+.region-status-item .rname { flex: 1; font-weight: 500; }
+.region-status-item .rstatus { font-weight: 600; white-space: nowrap; }
+.rstatus.ok { color: #2e7d32; }
+.rstatus.partial { color: #e65100; }
+.rstatus.none { color: #c62828; }
+
+/* Scoreboard */
+.score-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    font-size: 0.8rem;
+    border-bottom: 1px solid #f0f0f0;
+}
+.score-row .label { color: #666; }
+.score-row .value { font-weight: 600; font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.78rem; }
+.score-section { margin-bottom: 10px; }
+.score-section-title {
+    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px;
+    color: #999; margin-bottom: 3px; margin-top: 6px;
+}
+.progress-bar {
+    height: 7px; background: #e0e0e0; border-radius: 4px; margin-top: 3px; overflow: hidden;
+}
+.progress-fill {
+    height: 100%; border-radius: 4px; transition: width 0.3s;
+}
+
+/* Carbon Tax Slider */
+.carbon-tax-section {
+    background: #fce4ec;
+    border: 1px solid #f8bbd0;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+.carbon-tax-section label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #880e4f;
+    display: block;
+    margin-bottom: 4px;
+}
+.carbon-tax-section input[type="range"] {
+    width: 100%;
+    margin: 4px 0;
+    accent-color: #c62828;
+}
+.carbon-tax-section .tax-value {
+    font-size: 1rem;
+    font-weight: 800;
+    color: #c62828;
+    text-align: center;
+}
+.carbon-tax-section .tax-impact {
+    font-size: 0.72rem;
+    color: #ad1457;
+    text-align: center;
+    margin-top: 2px;
+}
+
+/* Map Area */
+.map-area {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    overflow: auto;
+    position: relative;
+}
+.grid-container {
+    position: relative;
+    display: inline-block;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(20, var(--cell-size));
+    grid-template-rows: repeat(8, var(--cell-size));
+    gap: var(--gap);
+}
+.cell {
+    width: var(--cell-size);
+    height: var(--cell-size);
+    border-radius: 3px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(7px, calc(var(--cell-size) * 0.22), 11px);
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+    border: 2px solid transparent;
+    user-select: none;
+    overflow: hidden;
+}
+.cell.empty {
+    background: transparent !important;
+    border: none !important;
+    cursor: default;
+    pointer-events: none;
+}
+.cell.tn { border: 1px solid rgba(0,0,0,0.15); }
+.cell.tn:hover { filter: brightness(1.08); transform: scale(1.05); z-index: 5; }
+.cell.river::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 2px solid rgba(30, 136, 229, 0.7);
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 2;
+}
+.cell.city::after {
+    content: '';
+    position: absolute;
+    width: 30%; height: 30%;
+    background: #212121;
+    border-radius: 50%;
+    z-index: 1;
+    pointer-events: none;
+}
+.cell.city.has-plant::after { display: none; }
+.cell .plant-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: clamp(6px, calc(var(--cell-size) * 0.2), 10px);
+    font-weight: 800;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    z-index: 3;
+    border-radius: 3px;
+    letter-spacing: 0.3px;
+}
+.cell.not-electrified { opacity: 0.55; }
+.cell.electrified { box-shadow: 0 0 0 1px rgba(255,235,59,0.6); }
+.cell.powered { box-shadow: 0 0 4px 1px rgba(76,175,80,0.5); }
+.cell.has-powerline .pl-indicator {
+    position: absolute;
+    top: 2px; right: 2px;
+    width: clamp(5px, calc(var(--cell-size) * 0.16), 9px);
+    height: clamp(5px, calc(var(--cell-size) * 0.16), 9px);
+    background: #37474f;
+    border: 1px solid rgba(255,255,255,0.7);
+    border-radius: 50%;
+    z-index: 4;
+    pointer-events: none;
+    box-shadow: 0 0 3px rgba(55,71,79,0.6);
+}
+.cell.pl-start { border: 2px solid #ff6f00 !important; animation: pulse 0.8s infinite; }
+@keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,111,0,0.5); }
+    50% { box-shadow: 0 0 0 6px rgba(255,111,0,0); }
+}
+
+/* Power Lines SVG */
+.power-lines-svg {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 4;
+}
+.power-lines-svg line {
+    stroke: #37474f;
+    stroke-width: 3;
+    stroke-linecap: round;
+}
+
+/* Tooltip */
+.tooltip {
+    position: fixed;
+    background: #263238;
+    color: white;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    pointer-events: none;
+    z-index: 100;
+    max-width: 250px;
+    display: none;
+    line-height: 1.4;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+/* Modal */
+.modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+}
+.modal-overlay.active { display: flex; }
+.modal {
+    background: white;
+    border-radius: 12px;
+    max-width: 850px;
+    max-height: 85vh;
+    width: 92%;
+    overflow-y: auto;
+    padding: 28px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+}
+.modal h2 { font-size: 1.3rem; color: var(--header-bg); margin-bottom: 14px; }
+.modal h3 { font-size: 1.05rem; color: #333; margin: 18px 0 8px; }
+.modal p, .modal li { font-size: 0.9rem; line-height: 1.6; color: #444; }
+.modal ul, .modal ol { padding-left: 24px; margin-bottom: 12px; }
+.modal table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.8rem; }
+.modal th, .modal td { padding: 6px 8px; border: 1px solid #ddd; text-align: left; }
+.modal th { background: #e8eaf6; font-weight: 600; }
+.modal .close-btn {
+    float: right; background: none; border: none;
+    font-size: 1.5rem; cursor: pointer; color: #999;
+    padding: 0 8px; line-height: 1;
+}
+.modal .close-btn:hover { color: #333; }
+
+/* Event Card Modal */
+.event-card {
+    text-align: center;
+    padding: 30px;
+    border-radius: 12px;
+    color: white;
+    margin: 0 auto;
+    max-width: 420px;
+}
+.event-card .event-icon { font-size: 3rem; margin-bottom: 12px; }
+.event-card h2 { color: white; font-size: 1.5rem; margin-bottom: 8px; }
+.event-card .event-flavor { font-style: italic; opacity: 0.9; margin-bottom: 16px; font-size: 0.95rem; }
+.event-card .event-effect {
+    background: rgba(255,255,255,0.2);
+    padding: 12px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    margin-bottom: 20px;
+}
+.event-card .event-actions { display: flex; gap: 12px; justify-content: center; }
+.event-card .event-actions button {
+    padding: 10px 28px;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.event-card .btn-activate { background: white; color: #333; }
+.event-card .btn-activate:hover { background: #e0e0e0; }
+.event-card .btn-dismiss { background: rgba(255,255,255,0.2); color: white; border: 2px solid rgba(255,255,255,0.4) !important; }
+.event-card .btn-dismiss:hover { background: rgba(255,255,255,0.3); }
+
+/* Check Results */
+.check-result { padding: 6px 10px; margin: 4px 0; border-radius: 6px; font-size: 0.85rem; }
+.check-result.pass { background: #e8f5e9; color: #2e7d32; }
+.check-result.fail { background: #ffebee; color: #c62828; }
+.win-banner {
+    text-align: center; padding: 20px; background: linear-gradient(135deg, #e8f5e9, #c8e6c9);
+    border-radius: 8px; margin-bottom: 16px;
+}
+.win-banner h2 { color: #2e7d32; font-size: 1.5rem; }
+
+/* Save Modal */
+.save-form { text-align: center; padding: 20px; }
+.save-form input {
+    width: 100%;
+    max-width: 300px;
+    padding: 10px 16px;
+    font-size: 1rem;
+    border: 2px solid #ddd;
+    border-radius: 6px;
+    margin: 12px 0;
+    text-align: center;
+}
+.save-form input:focus { border-color: var(--header-bg); outline: none; }
+.save-form button {
+    padding: 10px 32px;
+    background: #1976d2;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    margin: 0 6px;
+}
+.save-form button:hover { background: #1565c0; }
+.save-form .btn-cancel { background: #9e9e9e; }
+.save-form .btn-cancel:hover { background: #757575; }
+
+/* Leaderboard */
+.leaderboard-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.leaderboard-table th {
+    background: var(--header-bg);
+    color: white;
+    padding: 8px 10px;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+.leaderboard-table th:hover { background: #283593; }
+.leaderboard-table td { padding: 6px 10px; border-bottom: 1px solid #eee; }
+.leaderboard-table tr:hover td { background: #f5f5f5; }
+.leaderboard-table .complete { color: #2e7d32; font-weight: 600; }
+.leaderboard-table .incomplete { color: #e65100; }
+.leaderboard-table .pareto { background: #e8f5e9 !important; }
+.lb-actions button {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    cursor: pointer;
+    background: white;
+    margin: 0 2px;
+}
+.lb-actions .load-btn:hover { background: #e3f2fd; }
+.lb-actions .del-btn { color: #c62828; }
+.lb-actions .del-btn:hover { background: #ffebee; }
+.lb-note { font-size: 0.78rem; color: #888; margin-top: 12px; }
+
+/* Legend */
+.legend { font-size: 0.7rem; }
+.legend-item { display: flex; align-items: center; gap: 5px; margin: 2px 0; }
+.legend-swatch {
+    width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0;
+    border: 1px solid rgba(0,0,0,0.15);
+}
+.legend-swatch.river { border: 2px solid #1e88e5; background: #e3f2fd; }
+.legend-swatch.city { background: white; position: relative; }
+.legend-swatch.city::after {
+    content: ''; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    width: 5px; height: 5px; background: #212121; border-radius: 50%;
+}
+.kbd {
+    display: inline-block; padding: 1px 4px; font-size: 0.6rem; font-family: monospace;
+    background: #eee; border: 1px solid #ccc; border-radius: 3px; color: #555; margin-left: 3px;
+}
+</style>
+</head>
+<body>
+
+<header>
+    <h1>Tennessee Energy Grid Challenge</h1>
+    <div class="header-buttons">
+        <button id="undo-btn" title="Ctrl+Z">Undo</button>
+        <button id="event-btn">Draw Event</button>
+        <button id="clear-events-btn" style="display:none">Clear Events</button>
+        <button id="save-btn">Save</button>
+        <button id="leaderboard-btn">Leaderboard</button>
+        <button id="rulebook-btn">Rulebook</button>
+        <button id="check-btn">Check Solution</button>
+        <button id="clear-btn">Clear All</button>
+    </div>
+</header>
+
+<div class="events-bar" id="events-bar">
+    <span class="events-bar-label">Active Events:</span>
+</div>
+
+<div class="panel left" id="left-panel">
+    <h2>Energy Sources</h2>
+    <div id="tool-palette"></div>
+    <h2>Region Status</h2>
+    <div id="region-status"></div>
+    <h2>Map Legend</h2>
+    <div class="legend" id="legend"></div>
+</div>
+
+<div class="map-area" id="map-area">
+    <div class="grid-container" id="grid-container">
+        <div class="grid" id="grid"></div>
+        <svg class="power-lines-svg" id="power-lines-svg"></svg>
+    </div>
+</div>
+
+<div class="panel right" id="right-panel">
+    <h2>Carbon Tax</h2>
+    <div class="carbon-tax-section" id="carbon-tax-section"></div>
+    <h2>Scoreboard</h2>
+    <div id="scoreboard"></div>
+    <h2>How to Play</h2>
+    <div style="font-size:0.75rem; color:#666; line-height:1.45;">
+        <p><b>1.</b> Select an energy source from the left.</p>
+        <p><b>2.</b> Click a cell to place it.</p>
+        <p><b>3.</b> Power lines: click a cell, then an adjacent cell.</p>
+        <p><b>4.</b> Eraser removes plants/lines.</p>
+        <p style="margin-top:6px;"><b>Goal:</b> Electrify every cell, meet all demand, minimize cost &amp; pollution.</p>
+    </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<div class="modal-overlay" id="rulebook-overlay"><div class="modal" id="rulebook-modal"></div></div>
+<div class="modal-overlay" id="check-overlay"><div class="modal" id="check-modal"></div></div>
+<div class="modal-overlay" id="event-overlay"><div class="modal" id="event-modal" style="background:transparent;box-shadow:none;max-width:480px;"></div></div>
+<div class="modal-overlay" id="save-overlay"><div class="modal" id="save-modal" style="max-width:450px;"></div></div>
+<div class="modal-overlay" id="leaderboard-overlay"><div class="modal" id="leaderboard-modal" style="max-width:900px;"></div></div>
+
+<script>
+// ===================== GAME DATA =====================
+
+const GRID_DATA = [
+    [' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','JC','JC','JC',' ',' '],
+    [' ','RW','RW','NP','NP','NP','NA','RN','RN','RN','RN','KN','KN','KN','KN','JC','JC','JC',' ',' '],
+    ['ME','RW','RW','NP','NP','NP','NA','NA','RN','RN','RN','RN','KN','KN','KN','KN','JC',' ',' ',' '],
+    ['ME','RW','RW','NP','SP','SP','NA','NA','CU','CU','CU','RN','KN','KN','MS','MS',' ',' ',' ',' '],
+    ['ME','ME','RW','SP','SP','SP','NA','CU','CU','CU','CU','CU','MS','MS','MS',' ',' ',' ',' ',' '],
+    ['ME','ME','SP','SP','SP','RS','RS','CU','CU','CU','CH','CH','MS','MS',' ',' ',' ',' ',' ',' '],
+    [' ','ME','SP','RS','RS','RS','RS','CU','CH','CH','CH','MS','MS',' ',' ',' ',' ',' ',' ',' '],
+    [' ',' ',' ','RS','RS','RS',' ',' ','CH','CH',' ',' ',' ',' ',' ',' ',' ',' ',' ',' '],
+];
+const ROWS = GRID_DATA.length;
+const COLS = GRID_DATA[0].length;
+
+const REGIONS = {
+    ME: { name: 'Memphis', population: 1300000, demand: 1950, color: '#EF9A9A' },
+    RW: { name: 'Rural Northwest', population: 100000, demand: 150, color: '#FFCC80' },
+    NP: { name: 'North Plains', population: 100000, demand: 150, color: '#FFF59D' },
+    SP: { name: 'South Plains', population: 100000, demand: 150, color: '#A5D6A7' },
+    RS: { name: 'Rural South', population: 100000, demand: 150, color: '#80CBC4' },
+    NA: { name: 'Nashville', population: 2100000, demand: 3150, color: '#90CAF9' },
+    RN: { name: 'Rural North', population: 100000, demand: 150, color: '#CE93D8' },
+    CU: { name: 'Cumberland', population: 400000, demand: 600, color: '#BCAAA4' },
+    CH: { name: 'Chattanooga', population: 600000, demand: 900, color: '#F48FB1' },
+    MS: { name: 'Mountain Southeast', population: 100000, demand: 150, color: '#A1887F' },
+    KN: { name: 'Knoxville', population: 900000, demand: 1350, color: '#80DEEA' },
+    JC: { name: 'Johnson City', population: 200000, demand: 300, color: '#FFE082' },
+};
+
+const RIVER_CELLS = new Set([
+    '2-0','3-0','4-0','5-0','5-1','6-1',
+    '1-5','2-5','3-5','4-5','5-5','6-5','7-5',
+    '1-13','2-12','3-12','4-11','5-10','5-11','6-10','7-8','7-9',
+]);
+const RIVER_NAMES = {
+    '2-0':'Mississippi','3-0':'Mississippi','4-0':'Mississippi','5-0':'Mississippi','5-1':'Mississippi','6-1':'Mississippi',
+    '1-5':'TN River','2-5':'TN River','3-5':'TN River','4-5':'TN River','5-5':'TN River','6-5':'TN River','7-5':'TN River',
+    '1-13':'TN River','2-12':'TN River','3-12':'TN River','4-11':'TN River','5-10':'TN River','5-11':'TN River','6-10':'TN River','7-8':'TN River','7-9':'TN River',
+};
+const CITY_CELLS = {
+    '4-1': 'Memphis', '2-7': 'Nashville', '2-13': 'Knoxville',
+    '6-9': 'Chattanooga', '1-16': 'Johnson City',
+};
+
+const ENERGY_SOURCES = {
+    coal:    { name:'Coal Plant',        abbr:'COAL',  output:1000, capCost:3.3e9,  annCost:250e6,  co2:6000000, so2:20000, nox:0,    color:'#455a64', intermittent:false, requiresRiver:false },
+    oil:     { name:'Oil Plant',         abbr:'OIL',   output:500,  capCost:6.3e9,  annCost:130e6,  co2:1500000, so2:0,     nox:3000, color:'#b71c1c', intermittent:false, requiresRiver:false },
+    gas:     { name:'Natural Gas Plant', abbr:'GAS',   output:500,  capCost:4.1e9,  annCost:80e6,   co2:1000000, so2:0,     nox:0,    color:'#e65100', intermittent:false, requiresRiver:false },
+    nuclear: { name:'Nuclear Plant',     abbr:'NUC',   output:700,  capCost:9.9e9,  annCost:150e6,  co2:0,       so2:0,     nox:0,    color:'#2e7d32', intermittent:false, requiresRiver:false },
+    wind:    { name:'Wind Farm',         abbr:'WIND',  output:100,  capCost:270e6,  annCost:5e6,    co2:0,       so2:0,     nox:0,    color:'#0288d1', intermittent:true,  requiresRiver:false },
+    solar:   { name:'Solar Farm',        abbr:'SOL',   output:100,  capCost:400e6,  annCost:5e6,    co2:0,       so2:0,     nox:0,    color:'#f9a825', intermittent:true,  requiresRiver:false },
+    hydro:   { name:'Hydroelectric Dam', abbr:'HYDRO', output:200,  capCost:900e6,  annCost:10e6,   co2:0,       so2:0,     nox:0,    color:'#1565c0', intermittent:false, requiresRiver:true  },
+    battery: { name:'Battery Farm',      abbr:'BATT',  output:100,  capCost:500e6,  annCost:8e6,    co2:0,       so2:0,     nox:0,    color:'#7b1fa2', intermittent:false, requiresRiver:false },
+};
+
+const POWER_LINE = { capCost: 20e6, annCost: 1e6 };
+const BACKUP_TYPES = new Set(['gas','oil','hydro','battery']);
+
+// ===================== EVENT DECK =====================
+
+const EVENT_DECK = [
+    { id:'drought', name:'Severe Drought', icon:'\u{1F3DC}\uFE0F', color:'#e65100',
+      flavor:'Record low rainfall reduces river levels across Tennessee to historic lows.',
+      effect:'All hydroelectric output reduced by 50%.',
+      modifiers:{ outputMult:{ hydro:0.5 } } },
+    { id:'gas_spike', name:'Natural Gas Price Spike', icon:'\u{1F4C8}', color:'#bf360c',
+      flavor:'A major pipeline disruption sends natural gas prices skyrocketing.',
+      effect:'Natural gas annual operating costs doubled.',
+      modifiers:{ annCostMult:{ gas:2 } } },
+    { id:'epa_so2', name:'EPA SO\u2082 Crackdown', icon:'\u2696\uFE0F', color:'#4a148c',
+      flavor:'New federal regulations impose strict limits on sulfur dioxide emissions.',
+      effect:'$500M/yr penalty if annual SO\u2082 exceeds 50,000 tons.',
+      modifiers:{ so2Penalty:{ threshold:50000, cost:500e6 } } },
+    { id:'nuclear_review', name:'Nuclear Safety Review', icon:'\u2622\uFE0F', color:'#1b5e20',
+      flavor:'An incident at a plant in another state triggers mandatory safety upgrades.',
+      effect:'Nuclear annual operating costs doubled.',
+      modifiers:{ annCostMult:{ nuclear:2 } } },
+    { id:'wind_credit', name:'Federal Wind Tax Credit', icon:'\u{1F32C}\uFE0F', color:'#0277bd',
+      flavor:'Congress passes a new production tax credit for wind energy.',
+      effect:'Wind farm capital costs reduced by 30%.',
+      modifiers:{ capCostMult:{ wind:0.7 } } },
+    { id:'demand_surge', name:'Nashville Population Boom', icon:'\u{1F3D9}\uFE0F', color:'#283593',
+      flavor:'Nashville\'s booming tech economy attracts thousands of new residents.',
+      effect:'Nashville power demand increases by 500 MW.',
+      modifiers:{ demandAdd:{ NA:500 } } },
+    { id:'oil_embargo', name:'Oil Supply Crisis', icon:'\u{1F6E2}\uFE0F', color:'#880e4f',
+      flavor:'International tensions disrupt oil imports, sending prices through the roof.',
+      effect:'Oil plant annual operating costs tripled.',
+      modifiers:{ annCostMult:{ oil:3 } } },
+    { id:'solar_breakthrough', name:'Solar Breakthrough', icon:'\u2600\uFE0F', color:'#f57f17',
+      flavor:'A major advance in photovoltaic efficiency slashes manufacturing costs.',
+      effect:'Solar farm capital costs reduced by 40%.',
+      modifiers:{ capCostMult:{ solar:0.6 } } },
+    { id:'coal_strike', name:'Coal Workers Strike', icon:'\u26CF\uFE0F', color:'#37474f',
+      flavor:'Coal miners across Appalachia strike for better safety conditions and pay.',
+      effect:'Coal annual operating costs increase by 50%.',
+      modifiers:{ annCostMult:{ coal:1.5 } } },
+    { id:'carbon_surcharge', name:'Federal Carbon Surcharge', icon:'\u{1F3ED}', color:'#4e342e',
+      flavor:'Congress enacts a surprise carbon fee to meet international climate commitments.',
+      effect:'Additional $75/ton annual CO\u2082 surcharge on all emissions.',
+      modifiers:{ carbonSurcharge:75 } },
+    { id:'flooding', name:'Tennessee River Flooding', icon:'\u{1F30A}', color:'#01579b',
+      flavor:'Unprecedented spring flooding forces shutdown of river-adjacent facilities.',
+      effect:'Hydroelectric output reduced by 75%.',
+      modifiers:{ outputMult:{ hydro:0.25 } } },
+    { id:'heat_wave', name:'Record Heat Wave', icon:'\u{1F321}\uFE0F', color:'#d84315',
+      flavor:'A brutal summer heat wave sends electricity demand soaring statewide.',
+      effect:'All regional power demand increases by 15%.',
+      modifiers:{ demandMultAll:1.15 } },
+];
+
+// ===================== COMPUTED DATA =====================
+
+const regionCells = {};
+let totalCells = 0;
+for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+        const reg = GRID_DATA[r][c];
+        if (reg !== ' ') {
+            if (!regionCells[reg]) regionCells[reg] = [];
+            regionCells[reg].push(`${r}-${c}`);
+            totalCells++;
+        }
+    }
+}
+
+// ===================== GAME STATE =====================
+
+let state = { plants: {}, powerLines: [], selectedTool: null, plStart: null };
+let undoStack = [];
+let carbonTaxRate = 0;
+let activeEvents = [];
+
+function saveUndo() {
+    undoStack.push(JSON.stringify({ plants: state.plants, powerLines: state.powerLines }));
+    if (undoStack.length > 100) undoStack.shift();
+}
+function undo() {
+    if (!undoStack.length) return;
+    const prev = JSON.parse(undoStack.pop());
+    state.plants = prev.plants;
+    state.powerLines = prev.powerLines;
+    state.plStart = null;
+    updateAll();
+}
+
+// ===================== EVENT MODIFIER SYSTEM =====================
+
+function getEffectiveOutput(sourceType) {
+    let output = ENERGY_SOURCES[sourceType].output;
+    for (const ev of activeEvents) {
+        if (ev.modifiers.outputMult && ev.modifiers.outputMult[sourceType])
+            output = Math.round(output * ev.modifiers.outputMult[sourceType]);
+    }
+    return output;
+}
+function getEffectiveCapCost(sourceType) {
+    let cost = ENERGY_SOURCES[sourceType].capCost;
+    for (const ev of activeEvents) {
+        if (ev.modifiers.capCostMult && ev.modifiers.capCostMult[sourceType])
+            cost *= ev.modifiers.capCostMult[sourceType];
+    }
+    return cost;
+}
+function getEffectiveAnnCost(sourceType) {
+    let cost = ENERGY_SOURCES[sourceType].annCost;
+    for (const ev of activeEvents) {
+        if (ev.modifiers.annCostMult && ev.modifiers.annCostMult[sourceType])
+            cost *= ev.modifiers.annCostMult[sourceType];
+    }
+    return cost;
+}
+function getEffectiveDemand(regionCode) {
+    let demand = REGIONS[regionCode].demand;
+    for (const ev of activeEvents) {
+        if (ev.modifiers.demandAdd && ev.modifiers.demandAdd[regionCode])
+            demand += ev.modifiers.demandAdd[regionCode];
+        if (ev.modifiers.demandMultAll)
+            demand = Math.round(demand * ev.modifiers.demandMultAll);
+    }
+    return demand;
+}
+function getEventPenalties(co2, so2) {
+    let penalty = 0;
+    for (const ev of activeEvents) {
+        if (ev.modifiers.so2Penalty && so2 > ev.modifiers.so2Penalty.threshold)
+            penalty += ev.modifiers.so2Penalty.cost;
+        if (ev.modifiers.carbonSurcharge)
+            penalty += co2 * ev.modifiers.carbonSurcharge;
+    }
+    return penalty;
+}
+
+// ===================== POWER NETWORK LOGIC =====================
+
+function cellKey(r, c) { return `${r}-${c}`; }
+function parseKey(k) { return k.split('-').map(Number); }
+function areAdjacent(k1, k2) {
+    const [r1,c1] = parseKey(k1);
+    const [r2,c2] = parseKey(k2);
+    return Math.abs(r1-r2) + Math.abs(c1-c2) === 1;
+}
+function powerLineExists(from, to) {
+    return state.powerLines.some(l =>
+        (l.from === from && l.to === to) || (l.from === to && l.to === from));
+}
+
+function getConnectedComponents() {
+    const adj = {};
+    const allNodes = new Set();
+    for (let r = 0; r < ROWS; r++)
+        for (let c = 0; c < COLS; c++)
+            if (GRID_DATA[r][c] !== ' ') allNodes.add(cellKey(r,c));
+    for (const key of allNodes) adj[key] = [];
+    for (const line of state.powerLines) {
+        adj[line.from].push(line.to);
+        adj[line.to].push(line.from);
+    }
+    const visited = new Set();
+    const components = [];
+    for (const cell of allNodes) {
+        if (visited.has(cell)) continue;
+        const component = new Set();
+        const queue = [cell];
+        while (queue.length) {
+            const cur = queue.shift();
+            if (visited.has(cur)) continue;
+            visited.add(cur);
+            component.add(cur);
+            for (const nb of adj[cur]) if (!visited.has(nb)) queue.push(nb);
+        }
+        components.push(component);
+    }
+    return components;
+}
+
+function analyzeComponents() {
+    const components = getConnectedComponents();
+    const results = [];
+    for (const comp of components) {
+        let totalGen = 0, totalDemand = 0, totalIntermittent = 0, totalBackup = 0, hasPlant = false;
+        for (const ck of comp) {
+            const ptype = state.plants[ck];
+            if (ptype) {
+                hasPlant = true;
+                const eff = getEffectiveOutput(ptype);
+                totalGen += eff;
+                if (ENERGY_SOURCES[ptype].intermittent) totalIntermittent += eff;
+                if (BACKUP_TYPES.has(ptype)) totalBackup += eff;
+            }
+            const [r,c] = parseKey(ck);
+            const reg = GRID_DATA[r][c];
+            if (reg !== ' ') totalDemand += getEffectiveDemand(reg) / regionCells[reg].length;
+        }
+        results.push({ cells: comp, hasPlant, totalGen, totalDemand: Math.round(totalDemand),
+            totalIntermittent, totalBackup });
+    }
+    return results;
+}
+
+function computeElectrification() {
+    const analysis = analyzeComponents();
+    const electrified = new Set(), powered = new Set(), intermittentIssues = [];
+    for (const comp of analysis) {
+        if (comp.hasPlant) {
+            for (const ck of comp.cells) electrified.add(ck);
+            if (comp.totalGen >= comp.totalDemand)
+                for (const ck of comp.cells) powered.add(ck);
+        }
+        if (comp.totalIntermittent > 0 && comp.totalBackup < comp.totalIntermittent)
+            intermittentIssues.push(comp);
+    }
+    return { electrified, powered, analysis, intermittentIssues };
+}
+
+function computeScores() {
+    let capCost = 0, annCost = 0, co2 = 0, so2 = 0, nox = 0, totalGen = 0;
+    for (const [ck, ptype] of Object.entries(state.plants)) {
+        const src = ENERGY_SOURCES[ptype];
+        capCost += getEffectiveCapCost(ptype);
+        annCost += getEffectiveAnnCost(ptype);
+        co2 += src.co2;
+        so2 += src.so2;
+        nox += src.nox;
+        totalGen += getEffectiveOutput(ptype);
+    }
+    const numLines = state.powerLines.length;
+    capCost += numLines * POWER_LINE.capCost;
+    annCost += numLines * POWER_LINE.annCost;
+    const carbonTaxAnn = co2 * carbonTaxRate;
+    const eventPenaltyAnn = getEventPenalties(co2, so2);
+    const totalAnn = annCost + carbonTaxAnn + eventPenaltyAnn;
+    const totalDemand = Object.keys(REGIONS).reduce((s, code) => s + getEffectiveDemand(code), 0);
+    return { capCost, annCost, co2, so2, nox, totalGen, totalDemand, numLines,
+             carbonTaxAnn, eventPenaltyAnn, totalAnn, thirtyYear: capCost + totalAnn * 30 };
+}
+
+// Base scores (no events, no carbon tax) for leaderboard fairness
+function computeBaseScores() {
+    let capCost = 0, annCost = 0, co2 = 0, so2 = 0, nox = 0, totalGen = 0;
+    for (const ptype of Object.values(state.plants)) {
+        const s = ENERGY_SOURCES[ptype];
+        capCost += s.capCost; annCost += s.annCost;
+        co2 += s.co2; so2 += s.so2; nox += s.nox; totalGen += s.output;
+    }
+    const numLines = state.powerLines.length;
+    capCost += numLines * POWER_LINE.capCost;
+    annCost += numLines * POWER_LINE.annCost;
+    return { capCost, annCost, co2, so2, nox, totalGen, numLines };
+}
+
+// ===================== FORMAT HELPERS =====================
+
+function fmtMoney(n) {
+    if (Math.abs(n) >= 1e9) return '$' + (n/1e9).toFixed(1) + 'B';
+    if (Math.abs(n) >= 1e6) return '$' + (n/1e6).toFixed(0) + 'M';
+    if (Math.abs(n) >= 1e3) return '$' + (n/1e3).toFixed(0) + 'K';
+    return '$' + n;
+}
+function fmtTons(n) {
+    if (n >= 1e6) return (n/1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n/1e3).toFixed(0) + 'K';
+    return n.toString();
+}
+function fmtNum(n) { return n.toLocaleString(); }
+
+// ===================== RENDERING =====================
+
+function buildGrid() {
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '';
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const div = document.createElement('div');
+            div.className = 'cell';
+            div.dataset.row = r;
+            div.dataset.col = c;
+            const reg = GRID_DATA[r][c];
+            const key = cellKey(r,c);
+            if (reg === ' ') {
+                div.classList.add('empty');
+            } else {
+                div.classList.add('tn');
+                div.style.background = REGIONS[reg].color;
+                if (RIVER_CELLS.has(key)) div.classList.add('river');
+                if (CITY_CELLS[key]) div.classList.add('city');
+                div.addEventListener('click', () => onCellClick(r, c));
+                div.addEventListener('mouseenter', (e) => showTooltip(e, r, c));
+                div.addEventListener('mouseleave', hideTooltip);
+                div.addEventListener('mousemove', moveTooltip);
+            }
+            grid.appendChild(div);
+        }
+    }
+}
+
+function renderCells() {
+    const { electrified, powered } = computeElectrification();
+    // Build set of cells that have power lines
+    const cellsWithPL = new Set();
+    for (const line of state.powerLines) { cellsWithPL.add(line.from); cellsWithPL.add(line.to); }
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (GRID_DATA[r][c] === ' ') continue;
+            const key = cellKey(r,c);
+            const div = document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+            if (!div) continue;
+            div.classList.remove('electrified','powered','not-electrified','has-plant','has-powerline','pl-start');
+            const existing = div.querySelector('.plant-label');
+            if (existing) existing.remove();
+            const existingPL = div.querySelector('.pl-indicator');
+            if (existingPL) existingPL.remove();
+            const ptype = state.plants[key];
+            if (ptype) {
+                div.classList.add('has-plant');
+                const lbl = document.createElement('div');
+                lbl.className = 'plant-label';
+                lbl.style.background = ENERGY_SOURCES[ptype].color + 'dd';
+                lbl.textContent = ENERGY_SOURCES[ptype].abbr;
+                div.appendChild(lbl);
+            }
+            if (cellsWithPL.has(key)) {
+                div.classList.add('has-powerline');
+                const dot = document.createElement('div');
+                dot.className = 'pl-indicator';
+                div.appendChild(dot);
+            }
+            if (electrified.has(key)) {
+                div.classList.add('electrified');
+                if (powered.has(key)) div.classList.add('powered');
+            } else {
+                div.classList.add('not-electrified');
+            }
+            if (state.plStart === key) div.classList.add('pl-start');
+        }
+    }
+}
+
+function renderPowerLines() {
+    const svg = document.getElementById('power-lines-svg');
+    svg.innerHTML = '';
+    const cellSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell-size'));
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 2;
+    const step = cellSize + gap;
+    for (const line of state.powerLines) {
+        const [r1,c1] = parseKey(line.from);
+        const [r2,c2] = parseKey(line.to);
+        const l = document.createElementNS('http://www.w3.org/2000/svg','line');
+        l.setAttribute('x1', c1*step+cellSize/2); l.setAttribute('y1', r1*step+cellSize/2);
+        l.setAttribute('x2', c2*step+cellSize/2); l.setAttribute('y2', r2*step+cellSize/2);
+        svg.appendChild(l);
+    }
+    const gridEl = document.getElementById('grid');
+    svg.setAttribute('width', gridEl.offsetWidth);
+    svg.setAttribute('height', gridEl.offsetHeight);
+}
+
+function renderScoreboard() {
+    const sc = computeScores();
+    const { electrified, powered } = computeElectrification();
+    const sb = document.getElementById('scoreboard');
+    let costRows = `
+        <div class="score-row"><span class="label">Capital Cost</span><span class="value">${fmtMoney(sc.capCost)}</span></div>
+        <div class="score-row"><span class="label">Annual Operating</span><span class="value">${fmtMoney(sc.annCost)}/yr</span></div>`;
+    if (sc.carbonTaxAnn > 0)
+        costRows += `<div class="score-row" style="color:#c62828"><span class="label">Carbon Tax</span><span class="value">${fmtMoney(sc.carbonTaxAnn)}/yr</span></div>`;
+    if (sc.eventPenaltyAnn > 0)
+        costRows += `<div class="score-row" style="color:#e65100"><span class="label">Event Penalties</span><span class="value">${fmtMoney(sc.eventPenaltyAnn)}/yr</span></div>`;
+    costRows += `<div class="score-row" style="font-weight:700;border-top:2px solid #ddd;padding-top:5px;"><span class="label">30-Year Total</span><span class="value">${fmtMoney(sc.thirtyYear)}</span></div>`;
+
+    sb.innerHTML = `
+        <div class="score-section"><div class="score-section-title">Costs</div>${costRows}</div>
+        <div class="score-section">
+            <div class="score-section-title">Emissions (per year)</div>
+            <div class="score-row"><span class="label">CO\u2082</span><span class="value">${fmtTons(sc.co2)} tons</span></div>
+            <div class="score-row"><span class="label">SO\u2082</span><span class="value">${fmtTons(sc.so2)} tons</span></div>
+            <div class="score-row"><span class="label">NO\u2082</span><span class="value">${fmtTons(sc.nox)} tons</span></div>
+        </div>
+        <div class="score-section">
+            <div class="score-section-title">Power</div>
+            <div class="score-row"><span class="label">Generation</span><span class="value">${fmtNum(sc.totalGen)} MW</span></div>
+            <div class="score-row"><span class="label">Demand</span><span class="value">${fmtNum(sc.totalDemand)} MW</span></div>
+            <div class="score-row"><span class="label">Power Lines</span><span class="value">${sc.numLines} links</span></div>
+        </div>
+        <div class="score-section">
+            <div class="score-section-title">Electrification</div>
+            <div class="score-row"><span class="label">Cells Electrified</span><span class="value">${electrified.size}/${totalCells}</span></div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${(electrified.size/totalCells*100).toFixed(1)}%;background:${electrified.size===totalCells?'#4caf50':'#ff9800'}"></div></div>
+            <div class="score-row" style="margin-top:3px;"><span class="label">Cells Powered</span><span class="value">${powered.size}/${totalCells}</span></div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${(powered.size/totalCells*100).toFixed(1)}%;background:${powered.size===totalCells?'#4caf50':'#ff9800'}"></div></div>
+        </div>`;
+}
+
+function renderCarbonTax() {
+    const sc = computeScores();
+    document.getElementById('carbon-tax-section').innerHTML = `
+        <label>Carbon Tax Rate</label>
+        <div class="tax-value">$${carbonTaxRate}/ton CO\u2082</div>
+        <input type="range" min="0" max="200" step="5" value="${carbonTaxRate}"
+            oninput="carbonTaxRate=Number(this.value);updateAll();">
+        <div class="tax-impact">${carbonTaxRate > 0 && sc.co2 > 0 ? 'Adds '+fmtMoney(sc.co2*carbonTaxRate)+'/yr to costs' : 'Drag slider to simulate carbon pricing'}</div>`;
+}
+
+function renderRegionStatus() {
+    const { electrified, powered } = computeElectrification();
+    const container = document.getElementById('region-status');
+    container.innerHTML = '';
+    for (const [code, reg] of Object.entries(REGIONS)) {
+        const cells = regionCells[code];
+        const powCount = cells.filter(k => powered.has(k)).length;
+        const elecCount = cells.filter(k => electrified.has(k)).length;
+        const effDemand = getEffectiveDemand(code);
+        let statusClass, statusText;
+        if (powCount === cells.length) { statusClass='ok'; statusText=`${effDemand} MW \u2714`; }
+        else if (elecCount > 0) { statusClass='partial'; statusText=`${elecCount}/${cells.length} cells`; }
+        else { statusClass='none'; statusText='No power'; }
+        const item = document.createElement('div');
+        item.className = 'region-status-item';
+        item.innerHTML = `<span class="dot" style="background:${reg.color}"></span>
+            <span class="rname">${reg.name}</span><span class="rstatus ${statusClass}">${statusText}</span>`;
+        container.appendChild(item);
+    }
+}
+
+function renderToolPalette() {
+    const palette = document.getElementById('tool-palette');
+    palette.innerHTML = '';
+    const tools = [
+        ...Object.entries(ENERGY_SOURCES).map(([id, s], i) => ({
+            id, icon: s.abbr, color: s.color, name: s.name,
+            stats: `${s.output} MW | ${fmtMoney(s.capCost)} + ${fmtMoney(s.annCost)}/yr`,
+            key: String(i+1),
+        })),
+        { id:'powerline', icon:'---', color:'#37474f', name:'Power Line',
+          stats:'$20M + $1M/yr per link', key:'P' },
+        { id:'eraser', icon:'\u2716', color:'#9e9e9e', name:'Eraser',
+          stats:'Remove plants or power lines', key:'E' },
+    ];
+    for (const tool of tools) {
+        const btn = document.createElement('button');
+        btn.className = 'tool-btn' + (state.selectedTool === tool.id ? ' selected' : '');
+        btn.innerHTML = `<div class="tool-icon" style="background:${tool.color}">${tool.icon}</div>
+            <div class="tool-info"><div class="name">${tool.name}<span class="kbd">${tool.key}</span></div>
+            <div class="stats">${tool.stats}</div></div>`;
+        btn.addEventListener('click', () => selectTool(tool.id));
+        palette.appendChild(btn);
+    }
+}
+
+function renderLegend() {
+    const legend = document.getElementById('legend');
+    legend.innerHTML = '';
+    for (const [code, r] of Object.entries(REGIONS)) {
+        legend.innerHTML += `<div class="legend-item"><div class="legend-swatch" style="background:${r.color}"></div><span>${r.name} (${r.demand} MW)</span></div>`;
+    }
+    legend.innerHTML += `<div class="legend-item"><div class="legend-swatch river"></div><span>River (hydro eligible)</span></div>`;
+    legend.innerHTML += `<div class="legend-item"><div class="legend-swatch city"></div><span>City (no building)</span></div>`;
+    legend.innerHTML += `<div class="legend-item"><div class="legend-swatch" style="background:#f5f5f5;position:relative;"><div style="position:absolute;top:1px;right:1px;width:5px;height:5px;background:#37474f;border-radius:50%;border:1px solid white;"></div></div><span>Has power line</span></div>`;
+}
+
+function renderEventsBar() {
+    const bar = document.getElementById('events-bar');
+    const clearBtn = document.getElementById('clear-events-btn');
+    if (!activeEvents.length) {
+        bar.classList.remove('active');
+        clearBtn.style.display = 'none';
+        return;
+    }
+    bar.classList.add('active');
+    clearBtn.style.display = '';
+    bar.innerHTML = '<span class="events-bar-label">Active Events:</span>';
+    for (let i = 0; i < activeEvents.length; i++) {
+        const ev = activeEvents[i];
+        bar.innerHTML += `<span class="event-chip" style="background:${ev.color}">
+            ${ev.icon} ${ev.name}
+            <span class="dismiss" onclick="removeEvent(${i})">\u2715</span></span>`;
+    }
+}
+
+function updateAll() {
+    renderCells();
+    renderPowerLines();
+    renderCarbonTax();
+    renderScoreboard();
+    renderRegionStatus();
+    renderToolPalette();
+    renderEventsBar();
+}
+
+// ===================== INTERACTION =====================
+
+function selectTool(toolId) {
+    state.plStart = null;
+    state.selectedTool = state.selectedTool === toolId ? null : toolId;
+    renderToolPalette();
+    renderCells();
+    document.getElementById('grid').style.cursor = state.selectedTool ? 'crosshair' : 'default';
+}
+
+function onCellClick(r, c) {
+    const key = cellKey(r, c);
+    if (GRID_DATA[r][c] === ' ') return;
+    const tool = state.selectedTool;
+    if (!tool) return;
+
+    if (tool === 'eraser') {
+        if (state.plants[key]) { saveUndo(); delete state.plants[key]; updateAll(); }
+        else {
+            const before = state.powerLines.length;
+            saveUndo();
+            state.powerLines = state.powerLines.filter(l => l.from !== key && l.to !== key);
+            if (state.powerLines.length === before) undoStack.pop(); else updateAll();
+        }
+        return;
+    }
+    if (tool === 'powerline') {
+        if (!state.plStart) { state.plStart = key; renderCells(); }
+        else {
+            if (key === state.plStart) { state.plStart = null; renderCells(); return; }
+            if (!areAdjacent(state.plStart, key)) { showFlash('Power lines must connect adjacent cells'); return; }
+            if (powerLineExists(state.plStart, key)) {
+                showFlash('Power line already exists here'); state.plStart = key; renderCells(); return;
+            }
+            saveUndo();
+            state.powerLines.push({ from: state.plStart, to: key });
+            state.plStart = key;
+            updateAll();
+        }
+        return;
+    }
+    const src = ENERGY_SOURCES[tool];
+    if (!src) return;
+    if (CITY_CELLS[key]) { showFlash('Cannot build on a city'); return; }
+    if (state.plants[key]) { showFlash('Cell already has a plant. Use eraser first.'); return; }
+    if (src.requiresRiver && !RIVER_CELLS.has(key)) { showFlash('Hydro must be on a river cell'); return; }
+    saveUndo();
+    state.plants[key] = tool;
+    updateAll();
+}
+
+function showFlash(msg) {
+    const tip = document.getElementById('tooltip');
+    tip.style.display = 'block'; tip.style.left = '50%'; tip.style.top = '60px';
+    tip.style.transform = 'translateX(-50%)'; tip.style.background = '#c62828'; tip.textContent = msg;
+    setTimeout(() => { tip.style.display='none'; tip.style.transform=''; tip.style.background='#263238'; }, 2000);
+}
+function showTooltip(e, r, c) {
+    const key = cellKey(r,c), reg = GRID_DATA[r][c];
+    if (reg === ' ') return;
+    const tip = document.getElementById('tooltip');
+    const region = REGIONS[reg];
+    let html = `<b>${region.name}</b> (${reg})`;
+    const effDemand = getEffectiveDemand(reg);
+    html += `<br>Demand: ${fmtNum(effDemand)} MW | Pop: ${fmtNum(region.population)}`;
+    if (effDemand !== region.demand) html += ` <span style="color:#ffab40">(base: ${region.demand})</span>`;
+    if (RIVER_CELLS.has(key)) html += `<br>River: ${RIVER_NAMES[key]}`;
+    if (CITY_CELLS[key]) html += `<br>City: ${CITY_CELLS[key]} (no building)`;
+    const ptype = state.plants[key];
+    if (ptype) html += `<br><b>${ENERGY_SOURCES[ptype].name}</b> (${getEffectiveOutput(ptype)} MW)`;
+    tip.innerHTML = html; tip.style.display = 'block'; moveTooltip(e);
+}
+function moveTooltip(e) { const t=document.getElementById('tooltip'); t.style.left=(e.clientX+14)+'px'; t.style.top=(e.clientY+14)+'px'; }
+function hideTooltip() { document.getElementById('tooltip').style.display='none'; }
+
+// ===================== EVENT SYSTEM =====================
+
+function drawEvent() {
+    const available = EVENT_DECK.filter(e => !activeEvents.some(a => a.id === e.id));
+    if (!available.length) { showFlash('All events have been drawn!'); return; }
+    const ev = available[Math.floor(Math.random() * available.length)];
+    const modal = document.getElementById('event-modal');
+    modal.innerHTML = `<div class="event-card" style="background:${ev.color}">
+        <div class="event-icon">${ev.icon}</div>
+        <h2>${ev.name}</h2>
+        <div class="event-flavor">${ev.flavor}</div>
+        <div class="event-effect">${ev.effect}</div>
+        <div class="event-actions">
+            <button class="btn-activate" onclick="activateEvent('${ev.id}')">Activate</button>
+            <button class="btn-dismiss" onclick="closeModal('event')">Dismiss</button>
+        </div></div>`;
+    document.getElementById('event-overlay').classList.add('active');
+}
+
+function activateEvent(eventId) {
+    const ev = EVENT_DECK.find(e => e.id === eventId);
+    if (ev && !activeEvents.some(a => a.id === eventId)) {
+        activeEvents.push(ev);
+        closeModal('event');
+        updateAll();
+    }
+}
+
+function removeEvent(index) {
+    activeEvents.splice(index, 1);
+    updateAll();
+}
+
+function clearEvents() {
+    activeEvents = [];
+    updateAll();
+}
+
+// ===================== SAVE / LOAD / LEADERBOARD =====================
+
+const LB_KEY = 'tn-grid-leaderboard';
+
+function getLeaderboard() {
+    try { return JSON.parse(localStorage.getItem(LB_KEY)) || []; }
+    catch { return []; }
+}
+function saveLeaderboard(lb) {
+    localStorage.setItem(LB_KEY, JSON.stringify(lb));
+}
+
+function showSaveModal() {
+    const { electrified, powered } = computeElectrification();
+    const complete = electrified.size === totalCells && powered.size === totalCells;
+    const modal = document.getElementById('save-modal');
+    modal.innerHTML = `<button class="close-btn" onclick="closeModal('save')">&times;</button>
+        <div class="save-form">
+            <h2>Save Solution</h2>
+            ${!complete ? '<p style="color:#e65100;margin-bottom:8px;">Note: Your solution is not yet complete. You can still save it.</p>' : '<p style="color:#2e7d32;margin-bottom:8px;">Your solution passes all checks!</p>'}
+            <p>Enter your team name:</p>
+            <input type="text" id="team-name-input" placeholder="Team Name" maxlength="30" autofocus>
+            <div>
+                <button onclick="doSave()">Save</button>
+                <button class="btn-cancel" onclick="closeModal('save')">Cancel</button>
+            </div>
+        </div>`;
+    document.getElementById('save-overlay').classList.add('active');
+    setTimeout(() => document.getElementById('team-name-input')?.focus(), 100);
+}
+
+function doSave() {
+    const nameInput = document.getElementById('team-name-input');
+    const name = nameInput.value.trim();
+    if (!name) { nameInput.style.borderColor = '#c62828'; return; }
+    const base = computeBaseScores();
+    const { electrified, powered, intermittentIssues } = computeElectrification();
+    const isComplete = electrified.size === totalCells && powered.size === totalCells && intermittentIssues.length === 0;
+    const entry = {
+        teamName: name,
+        timestamp: Date.now(),
+        plants: { ...state.plants },
+        powerLines: [...state.powerLines],
+        baseCapCost: base.capCost,
+        baseAnnCost: base.annCost,
+        co2: base.co2, so2: base.so2, nox: base.nox,
+        totalGen: base.totalGen,
+        numPlants: Object.keys(state.plants).length,
+        numLines: base.numLines,
+        isComplete,
+    };
+    const lb = getLeaderboard();
+    lb.push(entry);
+    saveLeaderboard(lb);
+    closeModal('save');
+    showFlash('Solution saved!');
+    document.getElementById('tooltip').style.background = '#2e7d32';
+}
+
+function showLeaderboard() {
+    const lb = getLeaderboard();
+    const modal = document.getElementById('leaderboard-modal');
+    if (!lb.length) {
+        modal.innerHTML = `<button class="close-btn" onclick="closeModal('leaderboard')">&times;</button>
+            <h2>Class Leaderboard</h2><p>No solutions saved yet. Click <b>Save</b> to add yours!</p>`;
+        document.getElementById('leaderboard-overlay').classList.add('active');
+        return;
+    }
+    // Calculate 30-year costs with current carbon tax
+    const entries = lb.map((e, idx) => {
+        const annWithTax = e.baseAnnCost + e.co2 * carbonTaxRate;
+        const thirtyYear = e.baseCapCost + annWithTax * 30;
+        const totalEmissions = e.co2 + e.so2 + e.nox;
+        return { ...e, idx, thirtyYear, totalEmissions };
+    });
+    // Sort by 30-year cost
+    entries.sort((a, b) => {
+        if (a.isComplete !== b.isComplete) return a.isComplete ? -1 : 1;
+        return a.thirtyYear - b.thirtyYear;
+    });
+    // Find Pareto-optimal (lowest cost that also has lowest-or-equal emissions among cheaper entries)
+    const pareto = new Set();
+    let minEmissions = Infinity;
+    for (const e of entries) {
+        if (!e.isComplete) continue;
+        if (e.totalEmissions <= minEmissions) {
+            pareto.add(e.idx);
+            minEmissions = e.totalEmissions;
+        }
+    }
+
+    let html = `<button class="close-btn" onclick="closeModal('leaderboard')">&times;</button>
+        <h2>Class Leaderboard</h2>
+        ${carbonTaxRate > 0 ? `<p style="color:#c62828;font-weight:600;">Carbon tax of $${carbonTaxRate}/ton is applied to rankings.</p>` : ''}
+        <table class="leaderboard-table">
+        <tr><th>#</th><th>Team</th><th>30-Year Cost</th><th>CO\u2082/yr</th><th>SO\u2082/yr</th><th>Plants</th><th>Status</th><th>Actions</th></tr>`;
+    entries.forEach((e, rank) => {
+        const isPar = pareto.has(e.idx);
+        html += `<tr class="${isPar?'pareto':''}">
+            <td>${rank+1}</td>
+            <td><b>${escHtml(e.teamName)}</b></td>
+            <td>${fmtMoney(e.thirtyYear)}</td>
+            <td>${fmtTons(e.co2)} t</td>
+            <td>${fmtTons(e.so2)} t</td>
+            <td>${e.numPlants} + ${e.numLines} lines</td>
+            <td class="${e.isComplete?'complete':'incomplete'}">${e.isComplete?'\u2714 Complete':'\u26A0 Incomplete'}</td>
+            <td class="lb-actions">
+                <button class="load-btn" onclick="loadEntry(${e.idx})">Load</button>
+                <button class="del-btn" onclick="deleteEntry(${e.idx})">\u2716</button>
+            </td></tr>`;
+    });
+    html += '</table>';
+    html += `<p class="lb-note">Green rows = Pareto-optimal (best cost-vs-emissions trade-off). Rankings update live with the carbon tax slider.</p>`;
+    modal.innerHTML = html;
+    document.getElementById('leaderboard-overlay').classList.add('active');
+}
+
+function loadEntry(idx) {
+    const lb = getLeaderboard();
+    const entry = lb[idx];
+    if (!entry) return;
+    if (Object.keys(state.plants).length > 0 || state.powerLines.length > 0) {
+        if (!confirm(`Load "${entry.teamName}"? This will replace your current work.`)) return;
+    }
+    saveUndo();
+    state.plants = { ...entry.plants };
+    state.powerLines = [...entry.powerLines];
+    state.plStart = null;
+    closeModal('leaderboard');
+    updateAll();
+}
+
+function deleteEntry(idx) {
+    const lb = getLeaderboard();
+    if (!confirm(`Delete "${lb[idx].teamName}" from the leaderboard?`)) return;
+    lb.splice(idx, 1);
+    saveLeaderboard(lb);
+    showLeaderboard(); // re-render
+}
+
+function escHtml(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+// ===================== VALIDATION =====================
+
+function checkSolution() {
+    const { electrified, powered, analysis, intermittentIssues } = computeElectrification();
+    const sc = computeScores();
+    const results = [];
+    let allPassed = true;
+
+    const unelec = totalCells - electrified.size;
+    if (unelec === 0) results.push({ pass:true, msg:'All cells are electrified.' });
+    else { allPassed=false; results.push({ pass:false, msg:`${unelec} cell(s) not connected to any power source.` }); }
+
+    const unpow = totalCells - powered.size;
+    if (unpow === 0) results.push({ pass:true, msg:'All network demand is met.' });
+    else if (electrified.size > 0) {
+        allPassed=false;
+        const deficit = analysis.filter(c => c.hasPlant && c.totalGen < c.totalDemand);
+        results.push({ pass:false, msg:`Some networks have insufficient generation. ${deficit.map(d=>`${d.totalGen}/${d.totalDemand} MW`).join(', ')}` });
+    }
+
+    for (const [code, reg] of Object.entries(REGIONS)) {
+        const cells = regionCells[code];
+        const elecCount = cells.filter(k => electrified.has(k)).length;
+        const powCount = cells.filter(k => powered.has(k)).length;
+        if (powCount === cells.length) results.push({ pass:true, msg:`${reg.name}: Fully powered.` });
+        else if (elecCount < cells.length) { allPassed=false; results.push({ pass:false, msg:`${reg.name}: ${cells.length-elecCount} cells not electrified.` }); }
+        else { allPassed=false; results.push({ pass:false, msg:`${reg.name}: Insufficient generation.` }); }
+    }
+
+    let cityOk = true;
+    for (const ck of Object.keys(CITY_CELLS)) if (state.plants[ck]) { allPassed=false; cityOk=false; results.push({ pass:false, msg:`${CITY_CELLS[ck]}: Can't build on city.` }); }
+    if (cityOk) results.push({ pass:true, msg:'No plants on cities.' });
+
+    let hydroOk = true;
+    for (const [ck, pt] of Object.entries(state.plants)) if (pt==='hydro' && !RIVER_CELLS.has(ck)) { allPassed=false; hydroOk=false; results.push({ pass:false, msg:`Hydro at ${ck} not on river.` }); }
+    if (hydroOk) results.push({ pass:true, msg:'All hydro on rivers.' });
+
+    if (!intermittentIssues.length) results.push({ pass:true, msg:'Wind/solar backup adequate.' });
+    else { allPassed=false; for (const comp of intermittentIssues) results.push({ pass:false, msg:`Network: ${comp.totalIntermittent} MW wind/solar but only ${comp.totalBackup} MW backup.` }); }
+
+    const modal = document.getElementById('check-modal');
+    let html = '<button class="close-btn" onclick="closeModal(\'check\')">&times;</button>';
+    if (allPassed) {
+        html += `<div class="win-banner"><h2>Congratulations!</h2><p>Your grid meets all requirements!</p></div>
+            <div class="score-section">
+                <div class="check-result pass"><b>30-Year Cost:</b> ${fmtMoney(sc.thirtyYear)}</div>
+                <div class="check-result pass"><b>CO\u2082:</b> ${fmtTons(sc.co2)} tons/yr</div>
+                <div class="check-result pass"><b>SO\u2082:</b> ${fmtTons(sc.so2)} tons/yr | <b>NO\u2082:</b> ${fmtTons(sc.nox)} tons/yr</div>
+            </div>`;
+    } else {
+        html += '<h2>Solution Check</h2><p style="margin-bottom:10px;">Some requirements not yet met:</p>';
+    }
+    for (const r of results) html += `<div class="check-result ${r.pass?'pass':'fail'}">${r.pass?'\u2714':'\u2718'} ${r.msg}</div>`;
+    modal.innerHTML = html;
+    document.getElementById('check-overlay').classList.add('active');
+}
+
+// ===================== RULEBOOK =====================
+
+function showRulebook() {
+    const modal = document.getElementById('rulebook-modal');
+    modal.innerHTML = `
+    <button class="close-btn" onclick="closeModal('rulebook')">&times;</button>
+    <h2>Tennessee Energy Grid Challenge \u2014 Rulebook</h2>
+
+    <h3>Overview</h3>
+    <p>You are the planners for the <b>Tennessee Valley Authority (TVA)</b>. Design a complete electrical grid for Tennessee, balancing <b>cost</b> against <b>environmental impact</b>.</p>
+
+    <h3>Objectives</h3>
+    <ol>
+        <li><b>Electrify every square</b> \u2014 via power plant or power line connection.</li>
+        <li><b>Meet power demand</b> \u2014 each connected network must generate enough MW.</li>
+        <li><b>Minimize cost</b> \u2014 lowest 30-year total (capital + operating) wins a prize.</li>
+        <li><b>Minimize pollution</b> \u2014 lowest annual emissions wins a prize.</li>
+    </ol>
+
+    <h3>Regions & Demand</h3>
+    <table>
+        <tr><th>Region</th><th>Population</th><th>Power Demand</th></tr>
+        ${Object.entries(REGIONS).map(([c,r])=>`<tr><td>${r.name}</td><td>${fmtNum(r.population)}</td><td>${fmtNum(r.demand)} MW</td></tr>`).join('')}
+        <tr style="font-weight:700;background:#f5f5f5;"><td>TOTAL</td><td>${fmtNum(Object.values(REGIONS).reduce((s,r)=>s+r.population,0))}</td><td>${fmtNum(Object.values(REGIONS).reduce((s,r)=>s+r.demand,0))} MW</td></tr>
+    </table>
+
+    <h3>Energy Sources</h3>
+    <table>
+        <tr><th>Source</th><th>Output</th><th>Capital</th><th>Annual Op.</th><th>CO\u2082/yr</th><th>SO\u2082/yr</th><th>NO\u2082/yr</th><th>Notes</th></tr>
+        ${Object.entries(ENERGY_SOURCES).map(([id,s])=>`<tr>
+            <td><b>${s.name}</b></td><td>${fmtNum(s.output)} MW</td><td>${fmtMoney(s.capCost)}</td><td>${fmtMoney(s.annCost)}/yr</td>
+            <td>${s.co2?fmtTons(s.co2)+' t':'\u2014'}</td><td>${s.so2?fmtTons(s.so2)+' t':'\u2014'}</td><td>${s.nox?fmtTons(s.nox)+' t':'\u2014'}</td>
+            <td>${s.intermittent?'Intermittent (needs backup)':''}${s.requiresRiver?'Must be on river':''}${id==='battery'?'Backup for wind/solar':''}</td>
+        </tr>`).join('')}
+        <tr><td><b>Power Line</b></td><td>\u2014</td><td>$20M/link</td><td>$1M/yr</td><td>\u2014</td><td>\u2014</td><td>\u2014</td><td>Connects adjacent squares</td></tr>
+    </table>
+
+    <h3>Key Concepts</h3>
+    <p><b>Operating Costs:</b> Fossil fuels have high ongoing fuel costs. Renewables have near-zero fuel costs. Your <b>30-year total</b> = Capital + (Annual Operating \u00d7 30).</p>
+    <p><b>Emissions:</b> CO\u2082 drives climate change. SO\u2082 causes acid rain. NO\u2082 creates smog. Nuclear, wind, solar, hydro, and batteries produce zero emissions.</p>
+    <p><b>Battery Farms:</b> Store energy from renewable sources, providing firm backup capacity without emissions. Count as backup for wind/solar intermittency.</p>
+
+    <h3>Rules</h3>
+    <ol>
+        <li><b>Every square must be electrified</b> (has a plant or is connected to one via power lines).</li>
+        <li><b>Every network must meet its demand.</b> Demand is proportional: region demand \u00f7 region cell count per cell.</li>
+        <li><b>No building on cities</b> (black dots).</li>
+        <li><b>Hydro dams require river cells</b> (blue borders).</li>
+        <li><b>Wind/solar need backup.</b> Networks with wind/solar must have gas, oil, hydro, or battery backup \u2265 total wind+solar MW.</li>
+        <li><b>Power lines connect adjacent squares only</b> (not diagonal).</li>
+    </ol>
+
+    <h3>Carbon Tax (Teacher Tool)</h3>
+    <p>The carbon tax slider adds a per-ton cost to CO\u2082 emissions. This simulates carbon pricing policy. The tax applies to the leaderboard rankings in real time \u2014 your teacher can raise the carbon tax after all teams save their solutions and watch the rankings shift!</p>
+
+    <h3>Event Cards (Teacher Tool)</h3>
+    <p>Your teacher may draw random event cards that change game conditions mid-play: droughts, price spikes, new regulations, technology breakthroughs, and more. Events modify costs, output, or demand and apply immediately to all calculations.</p>
+
+    <h3>Scoring</h3>
+    <ul>
+        <li><b>Lowest 30-Year Cost</b> (including carbon tax if active) wins.</li>
+        <li><b>Lowest Annual Emissions</b> (CO\u2082 + SO\u2082 + NO\u2082) wins.</li>
+        <li><b>Pareto-optimal</b> solutions (can't be beaten on both cost AND emissions) are highlighted on the leaderboard.</li>
+    </ul>
+
+    <h3>Keyboard Shortcuts</h3>
+    <table>
+        <tr><td><b>1\u20138</b></td><td>Select energy source (Coal through Battery)</td></tr>
+        <tr><td><b>P</b></td><td>Power line tool</td></tr>
+        <tr><td><b>E</b></td><td>Eraser</td></tr>
+        <tr><td><b>Esc</b></td><td>Deselect / cancel</td></tr>
+        <tr><td><b>Ctrl+Z</b></td><td>Undo</td></tr>
+    </table>`;
+    document.getElementById('rulebook-overlay').classList.add('active');
+}
+
+function closeModal(name) { document.getElementById(name+'-overlay').classList.remove('active'); }
+
+function clearAll() {
+    if (!Object.keys(state.plants).length && !state.powerLines.length) return;
+    if (!confirm('Clear all plants and power lines?')) return;
+    saveUndo(); state.plants={}; state.powerLines=[]; state.plStart=null; undoStack=[];
+    updateAll();
+}
+
+// ===================== KEYBOARD SHORTCUTS =====================
+
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA') return;
+    const keys = {'1':'coal','2':'oil','3':'gas','4':'nuclear','5':'wind','6':'solar','7':'hydro','8':'battery'};
+    if (keys[e.key]) { selectTool(keys[e.key]); return; }
+    if (e.key.toLowerCase()==='p') { selectTool('powerline'); return; }
+    if (e.key.toLowerCase()==='e') { selectTool('eraser'); return; }
+    if (e.key==='Escape') { selectTool(null); state.plStart=null; closeModal('event'); closeModal('save'); renderCells(); return; }
+    if ((e.metaKey||e.ctrlKey)&&e.key==='z') { e.preventDefault(); undo(); }
+});
+
+// Modal close on overlay click
+['rulebook','check','event','save','leaderboard'].forEach(name => {
+    document.getElementById(name+'-overlay').addEventListener('click', e => {
+        if (e.target===e.currentTarget) closeModal(name);
+    });
+});
+
+// Button listeners
+document.getElementById('rulebook-btn').addEventListener('click', showRulebook);
+document.getElementById('check-btn').addEventListener('click', checkSolution);
+document.getElementById('clear-btn').addEventListener('click', clearAll);
+document.getElementById('undo-btn').addEventListener('click', undo);
+document.getElementById('event-btn').addEventListener('click', drawEvent);
+document.getElementById('clear-events-btn').addEventListener('click', clearEvents);
+document.getElementById('save-btn').addEventListener('click', showSaveModal);
+document.getElementById('leaderboard-btn').addEventListener('click', showLeaderboard);
+window.addEventListener('resize', renderPowerLines);
+
+// ===================== INIT =====================
+
+buildGrid();
+renderLegend();
+updateAll();
+if (!localStorage.getItem('tn-grid-seen2')) {
+    setTimeout(showRulebook, 400);
+    localStorage.setItem('tn-grid-seen2', '1');
+}
+</script>
+</body>
+</html>
