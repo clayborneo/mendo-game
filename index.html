@@ -552,7 +552,7 @@ header h1 { font-size: 1.15rem; letter-spacing: 0.5px; white-space: nowrap; }
         <p><b>2.</b> Click a cell to place it.</p>
         <p><b>3.</b> Power lines: click a cell, then an adjacent cell.</p>
         <p><b>4.</b> Eraser removes plants/lines.</p>
-        <p style="margin-top:6px;"><b>Goal:</b> Electrify every cell, meet all demand, minimize cost &amp; pollution.</p>
+        <p style="margin-top:6px;"><b>Goal:</b> Power every region, meet all demand, minimize cost &amp; pollution.</p>
     </div>
 </div>
 
@@ -802,43 +802,62 @@ function getConnectedComponents() {
     return components;
 }
 
-function analyzeComponents() {
-    const components = getConnectedComponents();
-    const results = [];
-    for (const comp of components) {
-        let totalGen = 0, totalDemand = 0, totalIntermittent = 0, totalBackup = 0, hasPlant = false;
-        for (const ck of comp) {
-            const ptype = state.plants[ck];
-            if (ptype) {
-                hasPlant = true;
-                const eff = getEffectiveOutput(ptype);
-                totalGen += eff;
-                if (ENERGY_SOURCES[ptype].intermittent) totalIntermittent += eff;
-                if (BACKUP_TYPES.has(ptype)) totalBackup += eff;
-            }
-            const [r,c] = parseKey(ck);
-            const reg = GRID_DATA[r][c];
-            if (reg !== ' ') totalDemand += getEffectiveDemand(reg) / regionCells[reg].length;
-        }
-        results.push({ cells: comp, hasPlant, totalGen, totalDemand: Math.round(totalDemand),
-            totalIntermittent, totalBackup });
-    }
-    return results;
-}
-
 function computeElectrification() {
-    const analysis = analyzeComponents();
-    const electrified = new Set(), powered = new Set(), intermittentIssues = [];
-    for (const comp of analysis) {
-        if (comp.hasPlant) {
-            for (const ck of comp.cells) electrified.add(ck);
-            if (comp.totalGen >= comp.totalDemand)
-                for (const ck of comp.cells) powered.add(ck);
+    const components = getConnectedComponents();
+
+    // Union-find on regions: link regions that share a cell-level component
+    const regionParent = {};
+    for (const code of Object.keys(REGIONS)) regionParent[code] = code;
+    function find(x) { return regionParent[x] === x ? x : (regionParent[x] = find(regionParent[x])); }
+    function union(a, b) { regionParent[find(a)] = find(b); }
+
+    for (const comp of components) {
+        const regs = new Set();
+        for (const ck of comp) {
+            const [r, c] = parseKey(ck);
+            const reg = GRID_DATA[r][c];
+            if (reg !== ' ') regs.add(reg);
         }
-        if (comp.totalIntermittent > 0 && comp.totalBackup < comp.totalIntermittent)
-            intermittentIssues.push(comp);
+        const regArr = [...regs];
+        for (let i = 1; i < regArr.length; i++) union(regArr[0], regArr[i]);
     }
-    return { electrified, powered, analysis, intermittentIssues };
+
+    // Build region clusters
+    const clusters = {};
+    for (const code of Object.keys(REGIONS)) {
+        const root = find(code);
+        if (!clusters[root]) clusters[root] = [];
+        clusters[root].push(code);
+    }
+
+    // Compute stats per cluster
+    const poweredRegions = new Set();
+    const connectedRegions = new Set();
+    const intermittentIssues = [];
+    const clusterResults = [];
+
+    for (const [root, regionCodes] of Object.entries(clusters)) {
+        let totalGen = 0, totalDemand = 0, totalIntermittent = 0, totalBackup = 0;
+        for (const regCode of regionCodes) {
+            totalDemand += getEffectiveDemand(regCode);
+            for (const ck of regionCells[regCode]) {
+                const ptype = state.plants[ck];
+                if (ptype) {
+                    const eff = getEffectiveOutput(ptype);
+                    totalGen += eff;
+                    if (ENERGY_SOURCES[ptype].intermittent) totalIntermittent += eff;
+                    if (BACKUP_TYPES.has(ptype)) totalBackup += eff;
+                }
+            }
+        }
+        const data = { regions: regionCodes, totalGen, totalDemand, totalIntermittent, totalBackup };
+        clusterResults.push(data);
+        if (totalGen > 0) for (const rc of regionCodes) connectedRegions.add(rc);
+        if (totalGen >= totalDemand) for (const rc of regionCodes) poweredRegions.add(rc);
+        if (totalIntermittent > 0 && totalBackup < totalIntermittent) intermittentIssues.push(data);
+    }
+
+    return { poweredRegions, connectedRegions, clusterResults, intermittentIssues };
 }
 
 function computeScores() {
@@ -923,13 +942,13 @@ function buildGrid() {
 }
 
 function renderCells() {
-    const { electrified, powered } = computeElectrification();
-    // Build set of cells that have power lines
+    const { poweredRegions, connectedRegions } = computeElectrification();
     const cellsWithPL = new Set();
     for (const line of state.powerLines) { cellsWithPL.add(line.from); cellsWithPL.add(line.to); }
     for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
-            if (GRID_DATA[r][c] === ' ') continue;
+            const reg = GRID_DATA[r][c];
+            if (reg === ' ') continue;
             const key = cellKey(r,c);
             const div = document.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
             if (!div) continue;
@@ -953,9 +972,11 @@ function renderCells() {
                 dot.className = 'pl-indicator';
                 div.appendChild(dot);
             }
-            if (electrified.has(key)) {
+            if (poweredRegions.has(reg)) {
                 div.classList.add('electrified');
-                if (powered.has(key)) div.classList.add('powered');
+                div.classList.add('powered');
+            } else if (connectedRegions.has(reg)) {
+                div.classList.add('electrified');
             } else {
                 div.classList.add('not-electrified');
             }
@@ -985,7 +1006,8 @@ function renderPowerLines() {
 
 function renderScoreboard() {
     const sc = computeScores();
-    const { electrified, powered } = computeElectrification();
+    const { poweredRegions } = computeElectrification();
+    const totalRegions = Object.keys(REGIONS).length;
     const sb = document.getElementById('scoreboard');
     let costRows = `
         <div class="score-row"><span class="label">Capital Cost</span><span class="value">${fmtMoney(sc.capCost)}</span></div>
@@ -1011,11 +1033,9 @@ function renderScoreboard() {
             <div class="score-row"><span class="label">Power Lines</span><span class="value">${sc.numLines} links</span></div>
         </div>
         <div class="score-section">
-            <div class="score-section-title">Electrification</div>
-            <div class="score-row"><span class="label">Cells Electrified</span><span class="value">${electrified.size}/${totalCells}</span></div>
-            <div class="progress-bar"><div class="progress-fill" style="width:${(electrified.size/totalCells*100).toFixed(1)}%;background:${electrified.size===totalCells?'#4caf50':'#ff9800'}"></div></div>
-            <div class="score-row" style="margin-top:3px;"><span class="label">Cells Powered</span><span class="value">${powered.size}/${totalCells}</span></div>
-            <div class="progress-bar"><div class="progress-fill" style="width:${(powered.size/totalCells*100).toFixed(1)}%;background:${powered.size===totalCells?'#4caf50':'#ff9800'}"></div></div>
+            <div class="score-section-title">Regions</div>
+            <div class="score-row"><span class="label">Regions Powered</span><span class="value">${poweredRegions.size}/${totalRegions}</span></div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${(poweredRegions.size/totalRegions*100).toFixed(1)}%;background:${poweredRegions.size===totalRegions?'#4caf50':'#ff9800'}"></div></div>
         </div>`;
 }
 
@@ -1030,17 +1050,14 @@ function renderCarbonTax() {
 }
 
 function renderRegionStatus() {
-    const { electrified, powered } = computeElectrification();
+    const { poweredRegions, connectedRegions } = computeElectrification();
     const container = document.getElementById('region-status');
     container.innerHTML = '';
     for (const [code, reg] of Object.entries(REGIONS)) {
-        const cells = regionCells[code];
-        const powCount = cells.filter(k => powered.has(k)).length;
-        const elecCount = cells.filter(k => electrified.has(k)).length;
         const effDemand = getEffectiveDemand(code);
         let statusClass, statusText;
-        if (powCount === cells.length) { statusClass='ok'; statusText=`${effDemand} MW \u2714`; }
-        else if (elecCount > 0) { statusClass='partial'; statusText=`${elecCount}/${cells.length} cells`; }
+        if (poweredRegions.has(code)) { statusClass='ok'; statusText=`${effDemand} MW \u2714`; }
+        else if (connectedRegions.has(code)) { statusClass='partial'; statusText='Insufficient MW'; }
         else { statusClass='none'; statusText='No power'; }
         const item = document.createElement('div');
         item.className = 'region-status-item';
@@ -1241,8 +1258,9 @@ function saveLeaderboard(lb) {
 }
 
 function showSaveModal() {
-    const { electrified, powered } = computeElectrification();
-    const complete = electrified.size === totalCells && powered.size === totalCells;
+    const { poweredRegions } = computeElectrification();
+    const totalRegions = Object.keys(REGIONS).length;
+    const complete = poweredRegions.size === totalRegions;
     const modal = document.getElementById('save-modal');
     modal.innerHTML = `<button class="close-btn" onclick="closeModal('save')">&times;</button>
         <div class="save-form">
@@ -1264,8 +1282,9 @@ function doSave() {
     const name = nameInput.value.trim();
     if (!name) { nameInput.style.borderColor = '#c62828'; return; }
     const base = computeBaseScores();
-    const { electrified, powered, intermittentIssues } = computeElectrification();
-    const isComplete = electrified.size === totalCells && powered.size === totalCells && intermittentIssues.length === 0;
+    const { poweredRegions, intermittentIssues } = computeElectrification();
+    const totalRegions = Object.keys(REGIONS).length;
+    const isComplete = poweredRegions.size === totalRegions && intermittentIssues.length === 0;
     const entry = {
         teamName: name,
         timestamp: Date.now(),
@@ -1373,30 +1392,29 @@ function escHtml(s) { const d=document.createElement('div'); d.textContent=s; re
 // ===================== VALIDATION =====================
 
 function checkSolution() {
-    const { electrified, powered, analysis, intermittentIssues } = computeElectrification();
+    const { poweredRegions, connectedRegions, clusterResults, intermittentIssues } = computeElectrification();
     const sc = computeScores();
     const results = [];
     let allPassed = true;
+    const totalRegions = Object.keys(REGIONS).length;
 
-    const unelec = totalCells - electrified.size;
-    if (unelec === 0) results.push({ pass:true, msg:'All cells are electrified.' });
-    else { allPassed=false; results.push({ pass:false, msg:`${unelec} cell(s) not connected to any power source.` }); }
+    // Overall region power check
+    if (poweredRegions.size === totalRegions) results.push({ pass:true, msg:'All regions have sufficient power.' });
+    else { allPassed=false; results.push({ pass:false, msg:`${totalRegions - poweredRegions.size} region(s) lack sufficient power.` }); }
 
-    const unpow = totalCells - powered.size;
-    if (unpow === 0) results.push({ pass:true, msg:'All network demand is met.' });
-    else if (electrified.size > 0) {
-        allPassed=false;
-        const deficit = analysis.filter(c => c.hasPlant && c.totalGen < c.totalDemand);
-        results.push({ pass:false, msg:`Some networks have insufficient generation. ${deficit.map(d=>`${d.totalGen}/${d.totalDemand} MW`).join(', ')}` });
-    }
-
+    // Per-region check
     for (const [code, reg] of Object.entries(REGIONS)) {
-        const cells = regionCells[code];
-        const elecCount = cells.filter(k => electrified.has(k)).length;
-        const powCount = cells.filter(k => powered.has(k)).length;
-        if (powCount === cells.length) results.push({ pass:true, msg:`${reg.name}: Fully powered.` });
-        else if (elecCount < cells.length) { allPassed=false; results.push({ pass:false, msg:`${reg.name}: ${cells.length-elecCount} cells not electrified.` }); }
-        else { allPassed=false; results.push({ pass:false, msg:`${reg.name}: Insufficient generation.` }); }
+        const effDemand = getEffectiveDemand(code);
+        if (poweredRegions.has(code)) {
+            results.push({ pass:true, msg:`${reg.name}: Demand met (${fmtNum(effDemand)} MW).` });
+        } else if (connectedRegions.has(code)) {
+            allPassed=false;
+            const cluster = clusterResults.find(c => c.regions.includes(code));
+            results.push({ pass:false, msg:`${reg.name}: Network generates ${fmtNum(cluster.totalGen)} MW but needs ${fmtNum(cluster.totalDemand)} MW.` });
+        } else {
+            allPassed=false;
+            results.push({ pass:false, msg:`${reg.name}: No power source connected (needs ${fmtNum(effDemand)} MW).` });
+        }
     }
 
     let cityOk = true;
@@ -1408,7 +1426,10 @@ function checkSolution() {
     if (hydroOk) results.push({ pass:true, msg:'All hydro on rivers.' });
 
     if (!intermittentIssues.length) results.push({ pass:true, msg:'Wind/solar backup adequate.' });
-    else { allPassed=false; for (const comp of intermittentIssues) results.push({ pass:false, msg:`Network: ${comp.totalIntermittent} MW wind/solar but only ${comp.totalBackup} MW backup.` }); }
+    else { allPassed=false; for (const cluster of intermittentIssues) {
+        const regionNames = cluster.regions.map(c => REGIONS[c].name).join(', ');
+        results.push({ pass:false, msg:`Network (${regionNames}): ${cluster.totalIntermittent} MW wind/solar needs ${cluster.totalIntermittent} MW backup, has ${cluster.totalBackup} MW.` });
+    }}
 
     const modal = document.getElementById('check-modal');
     let html = '<button class="close-btn" onclick="closeModal(\'check\')">&times;</button>';
@@ -1440,8 +1461,8 @@ function showRulebook() {
 
     <h3>Objectives</h3>
     <ol>
-        <li><b>Electrify every square</b> \u2014 via power plant or power line connection.</li>
-        <li><b>Meet power demand</b> \u2014 each connected network must generate enough MW.</li>
+        <li><b>Power every region</b> \u2014 each region must have its full demand met.</li>
+        <li><b>Connect your grid</b> \u2014 use power lines to share power between regions.</li>
         <li><b>Minimize cost</b> \u2014 lowest 30-year total (capital + operating) wins a prize.</li>
         <li><b>Minimize pollution</b> \u2014 lowest annual emissions wins a prize.</li>
     </ol>
@@ -1471,8 +1492,10 @@ function showRulebook() {
 
     <h3>Rules</h3>
     <ol>
-        <li><b>Every square must be electrified</b> (has a plant or is connected to one via power lines).</li>
-        <li><b>Every network must meet its demand.</b> Demand is proportional: region demand \u00f7 region cell count per cell.</li>
+        <li><b>Every region must have sufficient power</b> up to its assigned demand (MW).</li>
+        <li><b>A power plant automatically powers its own region</b> \u2014 no power lines needed within a region.</li>
+        <li><b>Power lines connect regions.</b> To send power from one region to another, build a continuous chain of power lines between them. Power lines need not fill every square \u2014 just bridge the gap between regions.</li>
+        <li><b>Not every region needs a plant.</b> A region can be powered entirely by plants in connected regions, as long as total generation in the network meets total demand.</li>
         <li><b>No building on cities</b> (black dots).</li>
         <li><b>Hydro dams require river cells</b> (blue borders).</li>
         <li><b>Wind/solar need backup.</b> Networks with wind/solar must have gas, oil, hydro, or battery backup \u2265 total wind+solar MW.</li>
